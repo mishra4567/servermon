@@ -1,0 +1,7 @@
+# Dev: live reload. Run: docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+services:
+  servermon:
+    volumes:
+      - ./app:/srv/app
+      - ./cli:/srv/cli
+    command: uvicorn app.main:app --host 127.0.0.1 --port 8080 --reload

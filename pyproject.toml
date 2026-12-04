@@ -1,0 +1,12 @@
+[project]
+name = "servermon"
+version = "0.1.0"
+description = "Server monitoring: API + CLI"
+requires-python = ">=3.10"
+dependencies = ["fastapi>=0.110", "uvicorn>=0.29", "psutil>=5.9", "typer>=0.12", "rich>=13", "httpx>=0.27"]
+
+[project.scripts]
+servermon = "cli.main:app"
+
+[tool.setuptools]
+packages = ["app", "cli"]

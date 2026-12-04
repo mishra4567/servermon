@@ -1,0 +1,20 @@
+services:
+  servermon:
+    build: .
+    container_name: servermon
+    restart: unless-stopped
+    pid: host            # see host processes
+    network_mode: host   # see host network; "ports:" is ignored in this mode, so the
+                         # listen address is set with SERVERMON_HOST below
+    env_file: .env
+    environment:
+      HOST_PROC: /host/proc
+      HOST_ROOT: /host/root
+      SERVERMON_HOST: 127.0.0.1   # change to 0.0.0.0 only behind HTTPS/firewall
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro,rslave    # rslave: includes other disks mounted under /
+      - servermon-data:/data
+volumes:
+  servermon-data:
