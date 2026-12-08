@@ -1,17 +1,19 @@
+# ./app/main.py
 import hmac
 import os
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException
-from fastapi.security import APIKeyHeader
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import APIKeyHeader
 
-from . import collectors, scanner, history
+from . import alerts, collectors, history, scanner, security
 
 API_KEY = os.environ.get("SERVERMON_API_KEY", "")
 if not API_KEY:
     raise RuntimeError("Set SERVERMON_API_KEY (see .env.example)")
+security.check_key_strength(API_KEY)
 
 
 @asynccontextmanager
@@ -20,10 +22,15 @@ async def lifespan(app: FastAPI):
         scanner.start_background()
     if os.environ.get("SERVERMON_SAMPLE", "1") != "0":
         history.start_background()
+    if os.environ.get("SERVERMON_ALERTS", "1") != "0":
+        alerts.start_background()
     yield
 
 
-app = FastAPI(title="servermon", version="0.2.0", lifespan=lifespan)
+docs = security.docs_enabled()   # SERVERMON_DOCS=0 hides /docs and /openapi.json
+app = FastAPI(title="servermon", version="0.4.0", lifespan=lifespan,
+              docs_url="/docs" if docs else None, redoc_url=None, openapi_url="/openapi.json" if docs else None)
+
 # Pages that may call this API from a browser, e.g. SERVERMON_CORS_ORIGINS=http://127.0.0.1:5500,http://localhost:5500
 _origins = [o.strip() for o in os.environ.get("SERVERMON_CORS_ORIGINS", "").split(",") if o.strip()]
 if _origins:
@@ -33,9 +40,23 @@ if _origins:
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
-def auth(key: str | None = Depends(api_key_header)):
+def auth(request: Request, key: str | None = Depends(api_key_header)):
+    ip = security.client_ip(request)
+    security.check_locked(ip)                      # locked addresses get 429, even with the right key
     if not hmac.compare_digest((key or "").encode(), API_KEY.encode()):
+        security.record_failure(ip)
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
+    security.record_success(ip)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Cache-Control"] = "no-store"     # never let browsers or proxies keep server data
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["X-Frame-Options"] = "DENY"
+    return resp
 
 
 @app.get("/api/health")
@@ -81,6 +102,7 @@ def storage_scan():
     threading.Thread(target=scanner.scan, daemon=True).start()
     return {"status": "started"}
 
+
 @app.get("/api/history", dependencies=[Depends(auth)])
 def get_history(metric: str = "cpu", range: str = "1h", points: int = 120):
     """Graph data. metric: cpu, memory, swap, load, disk, net_in, net_out. range: 30m, 6h, 7d ..."""
@@ -90,3 +112,20 @@ def get_history(metric: str = "cpu", range: str = "1h", points: int = 120):
         return history.query(metric, range, points)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/alerts", dependencies=[Depends(auth)])
+def get_alerts():
+    """Active alerts, recent resolved alerts, limits, and whether email is set up."""
+    return alerts.status()
+
+
+@app.post("/api/alerts/test", dependencies=[Depends(auth)])
+def alerts_test():
+    """Send a test email now."""
+    if not alerts.email_configured():
+        raise HTTPException(status_code=400, detail="Email is not set up. Set SERVERMON_SMTP_USER, SERVERMON_SMTP_PASSWORD and SERVERMON_ALERT_TO in .env")
+    try:
+        alerts.send_test()
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=alerts.describe_error(e))
+    return {"status": "sent", "to": alerts.mail_config()["to"]}

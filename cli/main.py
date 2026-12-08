@@ -6,6 +6,7 @@ import httpx
 import typer
 from rich.console import Console
 from rich.table import Table
+from . import alerts_cmd
 
 from . import history_cmd
 
@@ -146,7 +147,8 @@ def storage(
     if not rows and not programs:
         console.print(f"[yellow]Nothing scanned under {path}.[/yellow] Scanned roots are set by SERVERMON_SCAN_PATHS.")
 
+alerts_cmd.register(app, _request, console)
 history_cmd.register(app, _get, console)
 
-if __name__ == "__main__":
+if __name__ == "__main__": 
     app()
