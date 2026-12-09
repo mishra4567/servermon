@@ -28,3 +28,11 @@ SERVERMON_SCAN_DEPTH. Add your own folder-to-program rules in app/scanner.py (RU
 ## Develop
     docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
     pip install -e . pytest && pytest
+
+## Install on a Linux server
+    sudo bash install.sh              # Docker if it is running, otherwise native
+    sudo bash install.sh --native     # Python venv + systemd or OpenRC, no Docker
+    sudo bash install.sh --docker     # force Docker (needed for --domain HTTPS)
+    sudo servermon status
+    sudo bash /opt/servermon/uninstall.sh
+History is not moved when you switch between Docker and native.

@@ -1,0 +1,14 @@
+# Optional: HTTPS with Caddy (certificates are created and renewed by Caddy itself).
+# Used together with docker-compose.yml:  docker compose -f docker-compose.yml -f docker-compose.https.yml up -d
+# install.sh --domain monitor.example.com creates the Caddyfile and uses this file for you.
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  caddy-data:

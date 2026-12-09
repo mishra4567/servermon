@@ -1,4 +1,4 @@
-# ./docker-compose.yml  (real Linux server)
+# servermon on a real Linux server. HTTPS is optional: see docker-compose.https.yml (the installer adds it with --domain).
 services:
   servermon:
     build: .
@@ -7,34 +7,30 @@ services:
     pid: host            # see host processes
     network_mode: host   # see host network; "ports:" is ignored in this mode, so the
                          # listen address is set with SERVERMON_HOST below
-    env_file: .env
+    env_file: .env       # API key, mail settings, CORS: written by install.sh
     security_opt:
       - no-new-privileges:true   # the process can never gain extra rights
     environment:
       HOST_PROC: /host/proc
       HOST_ROOT: /host/root
       SERVERMON_DATA: /data
-      SERVERMON_HOST: 127.0.0.1          # change to 0.0.0.0 only behind HTTPS/firewall
-      SERVERMON_DOCS: "0"                # hide /docs on a real server
+      SERVERMON_HOST: 127.0.0.1              # only this server can reach the API (use an SSH tunnel or HTTPS to get in)
+      SERVERMON_DOCS: "0"                    # hide /docs on a real server
       SERVERMON_TRUSTED_PROXIES: 127.0.0.1   # believe X-Forwarded-For only from Caddy on this machine
-      SERVERMON_MAX_FAILS: "5"           # wrong keys allowed...
-      SERVERMON_FAIL_WINDOW: "300"       # ...within this many seconds
-      SERVERMON_LOCKOUT: "300"           # lock time in seconds
-      # SERVERMON_CORS_ORIGINS: https://your-dashboard-address   # add when your dashboard calls the API
+      SERVERMON_MAX_FAILS: "5"               # wrong keys allowed...
+      SERVERMON_FAIL_WINDOW: "300"           # ...within this many seconds
+      SERVERMON_LOCKOUT: "300"               # lock time in seconds
     volumes:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - /:/host/root:ro,rslave   # rslave: includes other disks mounted under /
       - servermon-data:/data
-
-  caddy:                         # same level as "servermon:" (2 spaces)
-    image: caddy:2
-    restart: unless-stopped
-    network_mode: host
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
+    healthcheck:                 # "docker ps" shows healthy / unhealthy
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
 volumes:
   servermon-data:
-  caddy-data:
